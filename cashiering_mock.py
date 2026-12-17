@@ -24,6 +24,8 @@ class CashieringMockSession:
         if method != "GET":
             raise AssertionError("The simulator received an unexpected method.")
         reservations = fictional_reservations()
+        if path.endswith("/reservationSummaries"):
+            return MockResponse(200, {"reservationInfoList": reservations[:20], "hasMore": True})
         if path.endswith("/reservations"):
             room, name = params.get("roomId"), params.get("surname", "").casefold()
             rows = [row for row in reservations
@@ -35,14 +37,22 @@ class CashieringMockSession:
         if path.endswith("/transactionCodes"):
             return MockResponse(200, {"transactionCodes": [
                 {"code": "9001", "description": {"defaultText": "Demo Restaurant"},
-                 "classification": {"type": "Revenue", "group": {"code": "FNB"}, "subgroup": {"code": "FOOD"}},
+                 "classification": {"type": "Revenue", "transactionType": {"code": "FoodAndBeverage"},
+                                    "group": {"code": "DINING"}, "subgroup": {"code": "MEALS"}},
                  "trxSetup": {"inactive": False, "revenue": True, "manualPosting": True,
                               "taxInclusive": True, "checkNoRequired": True}},
                 {"code": "9002", "description": {"defaultText": "Demo Beverage"},
-                 "classification": {"type": "Revenue"},
+                 "classification": {"type": "Revenue", "transactionType": {"code": "FoodAndBeverage"},
+                                    "group": {"code": "OUTLETS"}, "subgroup": {"code": "DRINKS"}},
                  "trxSetup": {"inactive": False, "revenue": True}},
                 {"code": "9999", "description": {"defaultText": "Demo Inactive"},
-                 "trxSetup": {"inactive": True, "revenue": True}}]})
+                 "classification": {"type": "Revenue", "transactionType": {"code": "FoodAndBeverage"}},
+                 "trxSetup": {"inactive": True, "revenue": True}},
+                {"code": "9003", "description": {"defaultText": "Demo Lodging"},
+                 "classification": {"type": "Revenue", "transactionType": {"code": "Lodging"}},
+                 "trxSetup": {"inactive": False, "revenue": True}},
+                {"code": "9100", "description": {"defaultText": "Demo Payment"},
+                 "classification": {"type": "Payment"}, "trxSetup": {"inactive": False}}]})
         if path.endswith("/cashiers"):
             rows = [{"cashierId": 101, "name": "Demo Interface Cashier", "cashierType": "InterfaceCashier",
                      "currencyCode": "USD", "inactive": False, "open": False}] if params.get("appUser") == "demo-interface" else []
@@ -52,6 +62,10 @@ class CashieringMockSession:
             return MockResponse(200, {"reservationFolioInformation": {"folioWindows": [
                 {"folioWindowNo": 1, "revenue": zero, "payment": zero, "balance": zero,
                  "folios": [{"postings": []}]}]}})
+        if path.endswith("/transactions"):
+            return MockResponse(200, {"reservationFolioInformation": [{"folioWindows": [
+                {"folioWindowNo": 1, "folios": [{"postings": [{"transactionNo": 123456,
+                    "reference": "DEMO-POS-PRIVATE", "transactionCode": "9001"}]}]}]}]})
         if "/reservations/" in path:
             rows = [row for row in reservations if row["reservationIdList"][0]["id"] == path.split("/")[-1]]
             return MockResponse(200, {"reservations": {"reservation": rows}})

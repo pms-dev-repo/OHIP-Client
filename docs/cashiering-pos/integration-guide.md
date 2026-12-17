@@ -4,11 +4,29 @@
 
 Run the [existing Streamlit application](../../README.md) and select **Cashiering / POS**. Choose **Fictional demo** to walk through OAuth, room inquiry, transaction code and cashier discovery, folio retrieval, posting, reconciliation and reversal preview without an Oracle connection. The demo uses the normal REST client with an in-process mock transport.
 
-For authorized property reads, select an existing hotel profile and set `OHIP_POS_READ_ENABLED=true` in its private environment configuration. The application also requires an operator confirmation for this specific purpose. The configured-property mode reuses the existing OAuth client and profile credentials. Use the existing Eagle Aruba profile for the first authorized check, with environment `mtcu11ua`, enterprise `EARE`, property `EAR`, chain `EARC` and the Ashburn gateway assigned by Oracle. The desktop workspace contained only templates during this implementation. The existing environment-based configuration can target another property such as Hotel Teclado when authorized credentials become available. Cashiering uses REST and requires no Streaming setup.
+For authorized property reads, select an existing hotel profile and set `OHIP_POS_READ_ENABLED=true` in its private environment configuration. The application also requires an operator confirmation for this specific purpose. The configured-property mode reuses the existing OAuth client and profile credentials. Use the existing Eagle Aruba profile for the first authorized check, with environment `mtcu11ua`, enterprise `EARE`, property `EAR`, chain `EARC` and the Ashburn gateway assigned by Oracle. The existing environment-based configuration can target another property such as Hotel Teclado when authorized credentials become available. Cashiering uses REST and requires no Streaming setup.
 
 Room numbers remain strings. Where reservations share a room, select the guest and internal reservation ID. A blank No Post status means that the source did not supply a decision. Refresh the reservation in **Post Charges** before relying on that status. Load transaction codes and cashiers before preparing a charge. The folio view shows returned windows and postings. Use the window and offset controls when a window reports additional postings.
 
 The financial simulator validates positive amounts, cashier ID, currency format, folio window, check number, opaque external reference and transaction codes. It supports multiple lines. The preview masks operator-entered free text. The request can be compared with the fictional exact payload in the collection. Folio verification of simulated charges is available in the fictional demo. In configured-property mode, the folio remains the property's read-only result.
+
+## Food and Beverage transaction codes
+
+The POS catalog defaults to active Food and Beverage revenue. It reads `classification.type` and `classification.transactionType.code` from `getTransactionCodes`. Oracle documents `Revenue` with `FoodAndBeverage` for the Food and Beverage subtype. The filter also excludes explicit non-revenue codes and treats absent or unfamiliar subtype metadata as unclassified. The group and subgroup codes are property-defined values used by the corresponding filters. [Oracle POS prerequisites and classification example](https://docs.oracle.com/en/industries/hospitality/integration-platform/pcpig/c_prerequisites.htm)
+
+Revenue status, active status and tax fields are shown as returned by OHIP. Search matches transaction code or description. Clearing Food and Beverage broadens the catalog to other explicitly classified revenue types. Clearing Active codes only includes inactive or unknown-status codes for inspection. The simulator uses the same filtered catalog and offers only active posting candidates. The Excluded codes counter counts retrieved codes outside the current view, including search and group filters.
+
+## Local Eagle Aruba validation
+
+Use `profiles/eagle-aruba-uat.env` on the local machine. Set the assigned gateway URL and OAuth token URL, OCIM client ID and secret, application key and scope. The profile identifies environment `mtcu11ua`, enterprise `EARE`, hotel `EAR` and chain `EARC`. Keep its credentials local and use the fictional demo in the public Streamlit deployment.
+
+Run the authorized local diagnostic from the repository:
+
+```powershell
+.\.venv\Scripts\python.exe validate_cashiering_uat.py --authorized
+```
+
+The command sends only property GETs and authentication token POSTs. It emits operation IDs, HTTP status, response time and aggregate outcomes. Reservations and response bodies stay in local process memory. When the hotel supplies a cashier application user for OCIM, set the optional local process variable `OHIP_POS_CASHIER_APP_USER` to validate that association. Without it the cashier request checks directory discovery.
 
 ## Authentication and access
 
@@ -18,7 +36,7 @@ RSV, FOF, FOF Configuration and CSH identify API modules. Subscribe the applicat
 
 ## Endpoint validation matrix
 
-Paths and operation IDs below were checked against Oracle's published Swagger 2.0 contract at commit `5ecefbfd1bb4765fc8248b1626b626492607a0a8`. The business workflow guide sometimes uses older labels. All live statuses are pending an authorized property test. [Pinned Oracle specifications](https://github.com/oracle/hospitality-api-docs/tree/5ecefbfd1bb4765fc8248b1626b626492607a0a8/rest-api-specs/property/v1) · [Oracle POS prerequisites](https://docs.oracle.com/en/industries/hospitality/integration-platform/pcpig/c_prerequisites.htm)
+Paths and operation IDs below were checked against Oracle's published Swagger 2.0 contract at commit `5ecefbfd1bb4765fc8248b1626b626492607a0a8`. The business workflow guide sometimes uses older labels. See the [Phase 1B results](phase-1-results.md#phase-1b--eagle-aruba-uat) for the local validation status. [Pinned Oracle specifications](https://github.com/oracle/hospitality-api-docs/tree/5ecefbfd1bb4765fc8248b1626b626492607a0a8/rest-api-specs/property/v1) · [Oracle POS prerequisites](https://docs.oracle.com/en/industries/hospitality/integration-platform/pcpig/c_prerequisites.htm)
 
 | Module and operation ID | Method and path | Inputs and response |
 | --- | --- | --- |

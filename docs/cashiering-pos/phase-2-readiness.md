@@ -1,10 +1,10 @@
 # Phase 2 readiness
 
-**Status: awaiting separate approval and property validation.** Phase 1 uses fictional fixtures. No Eagle Aruba OAuth token was requested and no Oracle API call was made during implementation.
+**Status: awaiting separate approval and property validation.** Phase 1 used fictional fixtures. Eagle Aruba read-only validation was subsequently authorized for Phase 1B. The local profile is awaiting credential configuration. Financial validation still requires separate approval.
 
 | Item | Evidence or open requirement |
 | --- | --- |
-| Eagle Aruba read-only approval | Approval for this specific use was not supplied. Previously validated REST credentials do not establish cashiering access. |
+| Eagle Aruba read-only approval | Read-only testing is authorized for Phase 1B. Existing REST authentication does not establish cashiering access. |
 | Credentials and property settings | Complete the existing local Eagle Aruba profile from authorized settings. Confirm Ashburn UAT target, `mtcu11ua`, `EARE`, `EAR`, `EARC` and OCIM token access. |
 | Operation access | Verify RSV inquiry and detail, FOF Configuration transaction-code and cashier reads, and CSH folio access. Confirm FOF summary and CSH transaction searches if used. Confirm posting and approved reversal privileges separately. |
 | Cashier binding | Confirm how the hotel's OCIM integration maps to a cashier and the `appUser` value for discovery. Verify the cashier can be used for authorized external POS postings. |

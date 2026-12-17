@@ -17,3 +17,29 @@ The full repository suite passed in an isolated Python 3.12 virtual environment.
 | Eagle Aruba | Pending | The property has not authorized read-only testing for this purpose. No live token or hotel requests were executed. |
 
 See the [endpoint validation matrix](integration-guide.md#endpoint-validation-matrix) and the [Phase 2 readiness report](phase-2-readiness.md) for property-specific requirements.
+
+## Phase 1B — Eagle Aruba UAT
+
+**Authorized, blocked at local profile validation.** The current local profile has the Eagle Aruba identifiers and chain code. The gateway URL, token URL, OAuth scope, client ID, client secret and application key are still unconfigured. Preflight sent **0 requests** and executed **0 financial writes**. Endpoint-specific UAT permissions remain unchecked.
+
+| Operation | HTTP status | Response time | Sanitized live outcome |
+| --- | --- | --- | --- |
+| OAuth token | — | — | Configuration validation stopped before the token POST. |
+| RSV `getHotelReservations` | — | — | In-house reservations, exact room search, leading zeros, shared rooms and pagination await successful OAuth and accessible test data. |
+| RSV `getReservation` | — | — | Internal reservation ID and No Post checks await access and an in-house sample. |
+| FOF `getReservationSummaries` | — | — | Front Office access and summaries await successful OAuth. |
+| FOF Configuration `getTransactionCodes` | — | — | Property classification values, active flags, tax fields and live aggregate counts remain unverified. |
+| FOF Configuration `getCashiers` | — | — | Directory access remains unverified. Confirm the integration application's cashier association when applicable. |
+| CSH `getFolio` | — | — | Folio access and posted-transaction coverage await access and a qualifying reservation. |
+| CSH `getGuestsTransactions` | — | — | Optional transaction access awaits an eligible reservation and authorized endpoint access. |
+
+Oracle documents `classification.type = Revenue` and `classification.transactionType.code = FoodAndBeverage`. This classification is implemented and tested with arbitrary property group/subgroup identifiers. An actual Eagle Aruba classification value could only be confirmed from that property's response. [Oracle POS prerequisites](https://docs.oracle.com/en/industries/hospitality/integration-platform/pcpig/c_prerequisites.htm)
+
+| Default filter statistics | Fictional demo | Eagle Aruba UAT |
+| --- | ---: | --- |
+| Total retrieved | 5 | Pending |
+| Food and Beverage | 3 | Pending |
+| Active Food and Beverage | 2 | Pending |
+| Excluded | 3 | Pending |
+
+The Phase 1B regression run reported **196 passed**. It covers the classification and filters, the shared simulator dataset, local diagnostics sanitation, the GET-only transport with its authentication exception, and financial simulation/preview.

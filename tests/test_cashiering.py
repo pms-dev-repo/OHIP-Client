@@ -8,11 +8,12 @@ import pytest
 import requests
 from streamlit.testing.v1 import AppTest
 
-from cashiering import (FOLIO_FETCH, Cashiering, cashier_rows, charge_payload, code_rows,
-                       folio_rows, restriction, room_query, room_rows, safe_preview,
+from cashiering import (FOLIO_FETCH, Cashiering, cashier_rows, charge_payload, code_rows, code_statistics,
+                       filter_codes, folio_rows, restriction, room_query, room_rows, safe_preview,
                        write_enable_requested)
 from cashiering_mock import MockResponse, mock_client
 from cashiering_ui import TABS
+from validate_cashiering_uat import ReadOnlyUATSession, validate_reads
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def test_oauth_requests_and_read_contract(pos):
     cashiers = cashier_rows(pos.read("getCashiers", {"appUser": "demo-interface", "limit": 20, "offset": 0}))
     assert cashiers[0]["Cashier ID"] == 101
     codes = code_rows(pos.read("getTransactionCodes", {"hotelIds": "DEMO", "includeInactive": "true"}))
-    assert [row["Revenue candidate"] for row in codes] == [True, True, False]
+    assert [row["Posting Eligibility"] for row in codes] == [True, True, False, True, False]
     windows, postings = folio_rows(pos.read("getFolio", {"fetchInstructions": FOLIO_FETCH}, "70001"))
     assert windows[0]["Balance"] == "0 USD" and postings == []
     calls = pos.client.session.request.call_args_list
@@ -160,6 +161,13 @@ def test_demo_workflow_in_streamlit(monkeypatch):
     click("Read folio")
     click("Load transaction codes")
     click("Find assigned cashiers")
+    assert app.checkbox(key="pos_demo_fb_only").value is True
+    assert app.checkbox(key="pos_demo_active_only").value is True
+    transaction_picker = lambda: next(box for box in app.selectbox if box.label == "Transaction code · line 1")
+    assert transaction_picker().options == ["9001", "9002"]
+    app.selectbox(key="pos_demo_code_subgroup").set_value("DRINKS").run()
+    assert transaction_picker().options == ["9002"]
+    app.selectbox(key="pos_demo_code_subgroup").set_value(None).run()
     for label, value in {"Amount · line 1": "17.50", "Check number": "DEMO-CHK",
                          "External transaction reference": "DEMO-REF", "Outlet name": "Demo",
                          "Posting description": "Fictional dinner"}.items():
@@ -169,3 +177,75 @@ def test_demo_workflow_in_streamlit(monkeypatch):
     assert any("17.5" in str(table.value) for table in app.table)
     click("Preview full-check void")
     assert any('"postingQuantity": -1' in item.value for item in app.json)
+
+
+def test_classification_and_property_specific_groups():
+    def entry(code, subtype, *, group, kind="Revenue", inactive=False, revenue=True):
+        classification = {"type": kind, "group": {"code": group}, "subgroup": {"code": group + "-SUB"}}
+        if subtype is not None:
+            classification["transactionType"] = {"code": subtype}
+        return {"code": code, "classification": classification, "description": {"defaultText": "Food and Beverage"},
+                "trxSetup": {"inactive": inactive, "revenue": revenue, "taxInclusive": False}}
+
+    rows = code_rows({"transactionCodes": [
+        entry("A1", "FoodAndBeverage", group="CUSTOM-01"),
+        entry("B1", "FoodAndBeverage", group="BANQUETS-2"),
+        entry("B2", "FoodAndBeverage", group="BANQUETS-2", inactive=True),
+        entry("B3", "FoodAndBeverage", group="BANQUETS-2", inactive=None),
+        entry("C1", "Lodging", group="BANQUETS-2"),
+        entry("C2", "FoodAndBeverage", group="BANQUETS-2", kind="Payment"),
+        entry("C3", "FoodAndBeverage", group="BANQUETS-2", revenue=False),
+        entry("C4", "NonRevenue", group="BANQUETS-2"),
+        entry("C5", None, group="BANQUETS-2"),
+        entry("C6", "UnrecognizedVendorValue", group="BANQUETS-2"),
+        {"code": "Z1", "description": "Food and Beverage", "trxSetup": {"inactive": False, "revenue": True}},
+    ]})
+    default = filter_codes(rows)
+    assert [row["Transaction Code"] for row in default] == ["A1", "B1"]
+    assert default[0]["Transaction Type"] == "FoodAndBeverage"
+    assert "Tax inclusive: False" in default[0]["Tax Configuration"]
+    assert [row["Transaction Code"] for row in filter_codes(rows, active_only=False, group="BANQUETS-2",
+                                                             subgroup="BANQUETS-2-SUB", term="beverage")] == [
+        "B1", "B2", "B3"]
+    assert not rows[2]["Posting Eligibility"] and not rows[3]["Posting Eligibility"]
+    assert [row["Transaction Code"] for row in filter_codes(rows, food_and_beverage=False)] == ["A1", "B1", "C1"]
+    assert [row["Transaction Code"] for row in filter_codes(rows, term="a1")] == ["A1"]
+    assert code_statistics(rows, default) == {"Total codes retrieved": 11, "Food and Beverage": 4,
+                                              "Active Food and Beverage": 2, "Excluded codes": 9}
+
+
+def test_uat_runner_outputs_aggregate_only(pos):
+    report = validate_reads(pos, "demo-interface")
+    operations = {row["Operation ID"] for row in report}
+    assert operations == {"OAuth token", "getHotelReservations", "getReservationSummaries",
+                          "getReservation", "getTransactionCodes", "getCashiers", "getFolio",
+                          "getGuestsTransactions"}
+    assert all(row["HTTP status"] == 200 for result in report for row in result["Requests"])
+    assert any(row["Sanitized result"].get("Leading zeros tested") for row in report)
+    assert any(row["Sanitized result"].get("Multiple reservation IDs for exact room") for row in report)
+    assert any(row["Sanitized result"].get("New reservation IDs present") for row in report)
+    for private in ("0012", "70001", "Sample", "demo-interface", "fictional-token", "DEMO-POS-PRIVATE"):
+        assert private not in str(report)
+    assert [call.args[0] for call in pos.client.session.request.call_args_list] == (
+        ["POST"] + ["GET"] * (pos.client.session.request.call_count - 1))
+
+
+def test_uat_transport_blocks_writes_and_redirects(monkeypatch):
+    base_request = Mock(return_value=MockResponse(200, {}))
+    monkeypatch.setattr(requests.Session, "request", base_request)
+    config = mock_client().config
+    with ReadOnlyUATSession(config) as session:
+        charges = config.gateway_url + "/csh/v1/hotels/DEMO/reservations/70001/charges"
+        business_read = config.gateway_url + "/rsv/v1/hotels/DEMO/reservations"
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            with pytest.raises(requests.RequestException, match="blocked"):
+                session.request(method, charges)
+        with pytest.raises(requests.RequestException, match="blocked"):
+            session.request("GET", "https://elsewhere.invalid/rsv/v1/reservations")
+        base_request.assert_not_called()
+        session.request("POST", config.token_url, allow_redirects=True)
+        session.request("GET", business_read, allow_redirects=True)
+        assert [call.args for call in base_request.call_args_list] == [
+            ("POST", config.token_url), ("GET", business_read)]
+        assert all(call.kwargs["allow_redirects"] is False for call in base_request.call_args_list)
+        assert session.sent == {"OAuth token POST": 1, "Business GET": 1}

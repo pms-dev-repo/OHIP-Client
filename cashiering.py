@@ -20,6 +20,7 @@ ENDPOINTS = (
     ("GET", "getTransactionCodes", "/fof/config/v1/transactionCodes", "Property code configuration"),
     ("GET", "getCashiers", "/fof/config/v1/cashierDetails/cashiers", "Cashiers assigned to the integration user"),
     ("GET", "getFolio", "/csh/v1/hotels/{hotel}/reservations/{reservation}/folios", "Window totals and postings"),
+    ("GET", "getGuestsTransactions", "/csh/v1/hotels/{hotel}/transactions", "Reservation transaction inquiry"),
     ("POST", "postBillingCharges", "/csh/v1/hotels/{hotel}/reservations/{reservation}/charges", "Mock post and void preview"),
     ("DELETE", "voidBillingCheckCharges", "/csh/v1/hotels/{hotel}/check/{checkNumber}/charges", "Confirm applicability with Oracle"),
 )
@@ -28,6 +29,8 @@ READS = {operation for method, operation, _, _ in ENDPOINTS if method == "GET"}
 PAGE_SIZE = 20
 FOLIO_FETCH = ["Windowbalances", "Postings", "Totalbalance"]
 AUTHORIZED_WRITES = False
+FOOD_AND_BEVERAGE_TYPE = "FoodAndBeverage"
+REVENUE_TYPES = {FOOD_AND_BEVERAGE_TYPE, "Lodging", "Telephone", "Minibar", "Others"}
 
 
 def path_for(operation, hotel, reservation=""):
@@ -69,28 +72,56 @@ def room_rows(data):
 def code_rows(data):
     rows = []
     for row in data.get("transactionCodes", []):
-        setup = row.get("trxSetup", {})
-        group = row.get("classification", {})
+        setup = row.get("trxSetup") or {}
+        classification = row.get("classification") or {}
+        kind = classification.get("type")
+        transaction_type = classification.get("transactionType") or {}
+        subtype = transaction_type.get("code")
         inactive = setup.get("inactive")
-        revenue = setup.get("revenue")
-        classification = group.get("type")
-        deposit = setup.get("depositPostingOnly")
-        eligible = None
-        if inactive is True or deposit is True or classification in ("Payment", "Wrapper") or revenue is False:
-            eligible = False
-        elif inactive is False and (classification == "Revenue" or revenue is True):
-            eligible = True
+        active = not inactive if isinstance(inactive, bool) else None
+        revenue = kind == "Revenue" and setup.get("revenue") is not False and subtype not in ("Tax", "NonRevenue")
+        food_and_beverage = revenue and subtype == FOOD_AND_BEVERAGE_TYPE
+        classified_revenue = revenue and isinstance(subtype, str) and subtype in REVENUE_TYPES
+        eligible = classified_revenue and active is True and setup.get("depositPostingOnly") is not True
+        tax_fields = (
+            ("Tax type", row.get("otaTaxType")),
+            ("Tax code", transaction_type.get("taxCode")),
+            ("Tax inclusive", setup.get("taxInclusive")),
+            ("Non-taxable", setup.get("nonTaxable")),
+            ("Generates type", setup.get("generatesType")),
+            ("Generates configured", bool(row["generatesSetup"].get("generates"))
+             if isinstance(row.get("generatesSetup"), dict) else None),
+        )
         description = row.get("description", {})
-        rows.append({"Code": row.get("code"),
+        rows.append({"Transaction Code": row.get("code"),
                      "Description": description.get("defaultText") if isinstance(description, dict) else description,
-                     "Group": group.get("group", {}).get("code"), "Subgroup": group.get("subgroup", {}).get("code"),
-                     "Active": None if inactive is None else not inactive, "Revenue candidate": eligible,
-                     "Manual posting": setup.get("manualPosting"), "Check required": setup.get("checkNoRequired"),
-                     "Tax inclusive": setup.get("taxInclusive"), "Non-taxable": setup.get("nonTaxable"),
-                     "Tax type": row.get("otaTaxType"), "Generates type": setup.get("generatesType"),
-                     "Generates configured": bool(row["generatesSetup"].get("generates"))
-                     if isinstance(row.get("generatesSetup"), dict) else None})
+                     "Transaction Type": subtype or kind,
+                     "Revenue Group": (classification.get("group") or {}).get("code"),
+                     "Revenue Subgroup": (classification.get("subgroup") or {}).get("code"),
+                     "Active": active, "Posting Eligibility": eligible,
+                     "Tax Configuration": " · ".join(f"{label}: {value}" for label, value in tax_fields
+                                                     if value is not None),
+                     "Food and Beverage": food_and_beverage, "Classified Revenue": classified_revenue,
+                     "Unclassified Revenue": (revenue and not classified_revenue)
+                     or (not kind and setup.get("revenue") is True)})
     return rows
+
+
+def filter_codes(rows, *, food_and_beverage=True, active_only=True, term="", group=None, subgroup=None):
+    term = term.strip().casefold()
+    return [row for row in rows if row["Classified Revenue"]
+            and (not food_and_beverage or row["Food and Beverage"])
+            and (not active_only or row["Active"] is True)
+            and (group is None or row["Revenue Group"] == group)
+            and (subgroup is None or row["Revenue Subgroup"] == subgroup)
+            and term in f"{row['Transaction Code'] or ''} {row['Description'] or ''}".casefold()]
+
+
+def code_statistics(rows, visible):
+    return {"Total codes retrieved": len(rows),
+            "Food and Beverage": sum(row["Food and Beverage"] for row in rows),
+            "Active Food and Beverage": sum(row["Food and Beverage"] and row["Active"] is True for row in rows),
+            "Excluded codes": len(rows) - len(visible)}
 
 
 def cashier_rows(data):

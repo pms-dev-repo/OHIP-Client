@@ -3,13 +3,16 @@ import streamlit as st
 
 from cashiering import (
     AUTHORIZED_WRITES, ENDPOINTS, FOLIO_FETCH, PAGE_SIZE, POS_GUIDE, SPEC, Cashiering,
-    cashier_rows, charge_payload, code_rows, folio_rows, restriction,
+    cashier_rows, charge_payload, code_rows, code_statistics, filter_codes, folio_rows, restriction,
     room_query, room_rows, safe_preview, write_enable_requested,
 )
 from cashiering_mock import mock_client
 
 TABS = ("Room Inquiry", "Transaction Codes", "Cashiers", "Guest Folio",
         "Post Charges", "Charge Reversal", "Transaction History", "API Documentation")
+CODE_COLUMNS = ("Transaction Code", "Description", "Transaction Type", "Revenue Group", "Revenue Subgroup",
+                "Active", "Tax Configuration", "Posting Eligibility")
+ACTIVE_LABELS = {True: "Active", False: "Inactive", None: "Unknown"}
 
 
 def render(get_client):
@@ -107,28 +110,41 @@ def room_inquiry(state, service, key, demo):
 
 
 def transaction_codes(state, service, key, demo):
+    state["filtered_codes"] = []
     if st.button("Load transaction codes", key=key + "_fetch_codes"):
         state.pop("codes", None)
         state["codes"] = code_rows(read(service, "getTransactionCodes",
                                       {"hotelIds": service.hotel, "includeInactive": "true"}))
     if "codes" not in state:
         return
+    codes = state["codes"]
+    toggles = st.columns(2)
+    food_and_beverage = toggles[0].checkbox("Food and Beverage", value=True, key=key + "_fb_only")
+    active_only = toggles[1].checkbox("Active codes only", value=True, key=key + "_active_only")
+    scoped = filter_codes(codes, food_and_beverage=food_and_beverage, active_only=active_only)
     cols = st.columns(3)
-    term = cols[0].text_input("Search code or description", key=key + "_code_term").casefold()
-    active = cols[1].selectbox("Active status", ["All", "Active", "Inactive", "Unknown"], key=key + "_code_status")
-    groups = sorted({row["Group"] for row in state["codes"] if row["Group"]})
-    group = cols[2].selectbox("Revenue group", [None] + groups, format_func=lambda x: x or "All",
+    term = cols[0].text_input("Search code or description", key=key + "_code_term")
+    groups = sorted({row["Revenue Group"] for row in scoped if row["Revenue Group"]})
+    group = cols[1].selectbox("Revenue group", [None] + groups, format_func=lambda x: x or "All",
                               key=key + "_code_group")
-    eligible = st.checkbox("Show revenue candidates only", key=key + "_eligible")
-    statuses = {True: "Active", False: "Inactive", None: "Unknown"}
-    rows = [row for row in state["codes"]
-            if term in f"{row['Code']} {row['Description']}".casefold()
-            and (active == "All" or statuses[row["Active"]] == active)
-            and (group is None or row["Group"] == group)
-            and (not eligible or row["Revenue candidate"] is True)]
-    st.caption("Revenue candidates are inferred from code configuration. Confirm interface eligibility with the hotel.")
-    if rows:
-        st.table(rows)
+    subgroups = sorted({row["Revenue Subgroup"] for row in scoped if row["Revenue Subgroup"]
+                        and (group is None or row["Revenue Group"] == group)})
+    subgroup = cols[2].selectbox("Revenue subgroup", [None] + subgroups, format_func=lambda x: x or "All",
+                                 key=key + "_code_subgroup")
+    visible = filter_codes(scoped, food_and_beverage=False, active_only=False,
+                           term=term, group=group, subgroup=subgroup)
+    state["filtered_codes"] = visible
+    stats = code_statistics(codes, visible)
+    for col, (label, value) in zip(st.columns(len(stats)), stats.items()):
+        col.metric(label, value)
+    unclassified = sum(row["Unclassified Revenue"] for row in codes)
+    if unclassified:
+        st.caption(f"{unclassified} revenue codes with unavailable or unrecognized transaction types are excluded.")
+    st.caption("Posting eligibility is based on returned configuration. Confirm interface eligibility with the hotel.")
+    if visible:
+        st.table([{("Active Status" if field == "Active" else field):
+                   (ACTIVE_LABELS[row[field]] if field == "Active" else row[field])
+                   for field in CODE_COLUMNS} for row in visible])
     else:
         st.info("No transaction codes matched.")
 
@@ -221,12 +237,13 @@ def post_charges(state, service, key, demo):
             selected["Room"] = current.get("roomId", selected["Room"])
     status = {True: "Restricted", False: "Clear", None: "Unavailable"}[selected["No Post"]]
     st.caption(f"Posting restriction • {status}")
-    codes = [row["Code"] for row in state.get("codes", []) if row["Code"] and row["Revenue candidate"] is True]
+    codes = [row["Transaction Code"] for row in state.get("filtered_codes", [])
+             if row["Transaction Code"] and row["Posting Eligibility"]]
     assigned = [row for row in state.get("cashiers", [])
                 if row["Active"] is True and row["Cashier ID"] and
                 row["Reserved property"] in (None, "", service.hotel)]
     if not codes or not assigned:
-        st.info("Load revenue transaction codes and assigned active cashiers in their tabs.")
+        st.info("Choose eligible transaction codes in the Transaction Codes tab and load assigned active cashiers.")
         return
     line_count = st.number_input("Charge lines", 1, 50, 1, key=key + "_lines")
     with st.form(key + "_post"):
