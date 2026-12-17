@@ -1,6 +1,6 @@
 # Phase 2 readiness
 
-**Status: awaiting separate approval and property validation.** Phase 1 used fictional fixtures. Eagle Aruba read-only validation was subsequently authorized for Phase 1B. The local profile is awaiting credential configuration. Financial validation still requires separate approval.
+**Status: awaiting separate approval and property validation.** Phase 1 used fictional fixtures. Eagle Aruba read-only validation was subsequently authorized for Phase 1B. The configured local profile reaches the UAT token endpoint, which returned HTTP 401. Financial validation still requires separate approval.
 
 | Item | Evidence or open requirement |
 | --- | --- |

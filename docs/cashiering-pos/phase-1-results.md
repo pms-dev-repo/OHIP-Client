@@ -20,29 +20,21 @@ See the [endpoint validation matrix](integration-guide.md#endpoint-validation-ma
 
 ## Phase 1B — Eagle Aruba UAT
 
-**BLOCKED at local profile validation.** The local profile identifies `mtcu11ua`, enterprise `EARE`, hotel `EAR`, chain `EARC` and the OCIM client credentials grant. The requested Ashburn gateway could not be verified without the gateway URL. The workspace, previous project copies, local environment variables and private configuration sources yielded no additional settings associated with Eagle Aruba UAT. The local profile is Git-ignored.
+**BLOCKED at OCIM authentication.** The local Git-ignored profile is complete for `mtcu11ua`, enterprise `EARE`, hotel `EAR`, chain `EARC` and the Ashburn UAT gateway. The token endpoint was derived from that gateway using Oracle's documented `/oauth/v1/tokens` route. The configured OAuth grant and scope match the OCIM documentation. [Oracle token endpoint](https://docs.oracle.com/en/cloud/paas/application-integration/hospitality-adapter/troubleshoot-other-generic-errors.html)
 
-Missing parameters
-
-- `OHIP_GATEWAY_URL`
-- `OHIP_TOKEN_URL`
-- `OHIP_SCOPE`
-- `OHIP_CLIENT_ID`
-- `OHIP_CLIENT_SECRET`
-- `OHIP_APP_KEY`
-
-Executed `.venv\Scripts\python.exe validate_cashiering_uat.py --authorized`. The preflight returned before network activity. Totals were **0 OPERA Cloud GET requests**, **0 OAuth requests** and **0 financial writes**. Endpoint-specific access and any missing OHIP permissions remain unverified.
+The authorized validator and one authentication-only diagnostic each received **HTTP 401**. The diagnostic identified Oracle's application-authentication error. The status alone does not distinguish a client ID, client secret or application key mismatch. Confirm the matching OCIM client ID and secret and the application key assigned to Eagle Aruba UAT. Endpoint-specific OHIP permissions remain unverified. Totals were **0 OPERA Cloud GET requests**, **2 OAuth token requests** and **0 financial writes**. [Oracle OCIM troubleshooting](https://docs.oracle.com/en/industries/hospitality/integration-platform/ohipu/t_migrating_to_client_credentials_based_authentication_scheme_ocim.htm)
 
 | Operation ID | HTTP method | HTTP status | Response time | Record count | Verdict | Correlation ID | Sanitized error details |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OAuth token | POST (authentication) | — | — | — | BLOCKED | — | Required local profile parameters are missing. |
-| RSV `getHotelReservations` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
-| RSV `getReservation` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
-| FOF `getReservationSummaries` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
-| FOF Configuration `getTransactionCodes` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
-| FOF Configuration `getCashiers` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
-| CSH `getFolio` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
-| CSH `getGuestsTransactions` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| OAuth token | POST (authentication) | 401 | 765 ms | — | BLOCKED | `20535760-a097-4c94-917a-3b5776f411cd` | Authentication rejected. |
+| OAuth token diagnostic | POST (authentication) | 401 | 503 ms | — | BLOCKED | `48931ad6-3dd9-4e55-8a6b-907ac9432e70` | Application authentication failed. |
+| RSV `getHotelReservations` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
+| RSV `getReservation` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
+| FOF `getReservationSummaries` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
+| FOF Configuration `getTransactionCodes` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
+| FOF Configuration `getCashiers` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
+| CSH `getFolio` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
+| CSH `getGuestsTransactions` | GET | — | — | — | BLOCKED | — | OAuth failed before this operation. |
 
 ### Food and Beverage
 
@@ -59,6 +51,6 @@ Oracle documents `classification.type = Revenue` and `classification.transaction
 
 ### Local UI and regression suite
 
-The Streamlit instance at [127.0.0.1:8520](http://127.0.0.1:8520) answered its health endpoint with HTTP 200 and bound to loopback. The ignored local profile has the read enable flag set. Live mode is gated by profile validation and operator confirmation. The Eagle Aruba live banner and catalog rendering passed with a mocked OHIP transport. Live UI results remain blocked by the missing local parameters. On a non-loopback server, the Cashiering / POS source selector offers Fictional Demo only.
+The Streamlit instance at [127.0.0.1:8520](http://127.0.0.1:8520) answered its health endpoint with HTTP 200 and bound to loopback. The ignored local profile has the read enable flag set. Live mode is gated by profile validation and operator confirmation. The Eagle Aruba live banner and catalog rendering passed with a mocked OHIP transport. Live UI results remain blocked by the OCIM response. On a non-loopback server, the Cashiering / POS source selector offers Fictional Demo only.
 
 The full suite reported **199 passed**. The tests cover status, timings and correlation metadata, blocking after a denied OAuth request, read-only transport enforcement, and financial simulation and preview.
