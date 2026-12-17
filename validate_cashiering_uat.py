@@ -15,6 +15,10 @@ from config import Config, ConfigurationError
 from ohip_client import OHIPClient
 
 
+OPERATIONS = ("OAuth token", "getHotelReservations", "getReservation", "getReservationSummaries",
+              "getTransactionCodes", "getCashiers", "getFolio", "getGuestsTransactions")
+
+
 class ReadOnlyUATSession(requests.Session):
     """Restrict this runner to the configured gateway and the exact OAuth endpoint."""
 
@@ -40,6 +44,17 @@ class ReadOnlyUATSession(requests.Session):
 def catalog_summary(data):
     rows = code_rows(data)
     result = code_statistics(rows, filter_codes(rows))
+    fb = [row for row in rows if row["Food and Beverage"]]
+    result.update({
+        "Record count": len(rows),
+        "Inactive Food and Beverage": sum(row["Active"] is False for row in fb),
+        "Unknown active status for Food and Beverage": sum(row["Active"] is None for row in fb),
+        "Unclassified revenue codes": sum(row["Unclassified Revenue"] for row in rows),
+        "Food and Beverage with revenue group": sum(bool(row["Revenue Group"]) for row in fb),
+        "Food and Beverage with revenue subgroup": sum(bool(row["Revenue Subgroup"]) for row in fb),
+        "Food and Beverage with tax configuration": sum(bool(row["Tax Configuration"]) for row in fb),
+        "Active Food and Beverage posting candidates": sum(row["Posting Eligibility"] for row in fb),
+    })
     raw_codes = data.get("transactionCodes", [])
     type_codes = [(row.get("classification") or {}).get("transactionType") or {} for row in raw_codes]
     result["Documented transaction type values observed"] = {
@@ -52,12 +67,19 @@ def catalog_summary(data):
     return result
 
 
+def blocked_check(operation, inquiry, reason):
+    return {"Check": inquiry, "Operation ID": operation, "Method": "POST" if operation == "OAuth token" else "GET",
+            "Verdict": "BLOCKED", "HTTP status": None, "Response ms": None, "Record count": None,
+            "Correlation ID": None, "Error details": reason, "Requests": []}
+
+
 def validate_reads(service, app_user=""):
     """Process private response fields in memory. Return only counts and check results."""
     report = []
 
     def call(operation, inquiry, summarize, params=None, reservation=""):
         start = len(service.history)
+        failure = None
         try:
             if operation == "OAuth token":
                 service.authenticate()
@@ -66,21 +88,30 @@ def validate_reads(service, app_user=""):
                 result = service.read(operation, params, reservation)
             details = summarize(result)
         except (ValueError, TypeError, KeyError, AttributeError):
-            details = {"Outcome": "Request failed or response did not match the expected shape."}
+            failure = "Request failed or response did not match the expected shape."
+            details = {}
             result = {}
-        requests_log = [{key: row[key] for key in ("Operation", "Method", "HTTP status", "Response ms", "Result")}
-                        for row in service.history[start:]]
-        report.append({"Check": inquiry, "Operation ID": operation, "Requests": requests_log,
-                       "Sanitized result": details})
+        request_fields = ("Operation", "Method", "HTTP status", "Response ms", "Result", "Correlation ID", "Error details")
+        requests_log = [{key: row[key] for key in request_fields} for row in service.history[start:]]
+        sent = next((row for row in reversed(requests_log) if row["Operation"] == operation), None)
+        if not sent:
+            check = blocked_check(operation, inquiry, requests_log[-1]["Error details"] if requests_log else failure)
+        else:
+            status = sent["HTTP status"]
+            verdict = "BLOCKED" if status in (401, 403) else "FAIL" if failure else "PASS"
+            check = {"Check": inquiry, "Operation ID": operation, "Verdict": verdict,
+                     **{key: sent[key] for key in ("Method", "HTTP status", "Response ms", "Correlation ID")},
+                     "Record count": details.pop("Record count", None),
+                     "Error details": sent["Error details"] or failure, "Sanitized result": details}
+        report.append({**check, "Requests": requests_log})
         return result
 
     def skip(operation, inquiry, reason):
-        report.append({"Check": inquiry, "Operation ID": operation, "Requests": [],
-                       "Sanitized result": {"Outcome": reason}})
+        report.append(blocked_check(operation, inquiry, reason))
 
     def room_summary(data):
         rooms, more = room_rows(data)
-        return {"Rows returned": len(rooms), "Has more": more,
+        return {"Record count": len(rooms), "Has more": more,
                 "Internal reservation identifiers present": any(row["Reservation ID"] for row in rooms),
                 "In-house statuses only": all(
                     row["Status"] in ("InHouse", "CheckedIn", "DueOut") for row in rooms) if rooms else None,
@@ -88,8 +119,7 @@ def validate_reads(service, app_user=""):
 
     call("OAuth token", "OCIM authentication", lambda data: {})
     if not service.history or service.history[-1]["Result"] != "Success":
-        for operation in ("getHotelReservations", "getReservation", "getReservationSummaries",
-                          "getTransactionCodes", "getCashiers", "getFolio", "getGuestsTransactions"):
+        for operation in OPERATIONS[1:]:
             skip(operation, "Live validation", "Skipped after OAuth failure.")
         return report
 
@@ -137,7 +167,7 @@ def validate_reads(service, app_user=""):
         skip("getHotelReservations", "Room search", "No occupied room with an internal reservation ID was available.")
 
     call("getReservationSummaries", "Front Office in-house summaries",
-         lambda data: {"Rows returned": len(data.get("reservationInfoList", [])),
+         lambda data: {"Record count": len(data.get("reservationInfoList", [])),
                        "Summary totals present": bool(data.get("reservationsSummary")),
                        "Has more": data.get("hasMore") is True},
          {"searchType": "InHouse", "limit": PAGE_SIZE, "offset": 0})
@@ -147,7 +177,7 @@ def validate_reads(service, app_user=""):
     if app_user:
         cashier_params["appUser"] = app_user
     call("getCashiers", "Cashier discovery", lambda data: {
-        "Rows returned": len(data.get("cashiers", [])), "Assigned-user filter applied": bool(app_user),
+        "Record count": len(data.get("cashiers", [])), "Assigned-user filter applied": bool(app_user),
         "Has more": data.get("hasMore") is True}, cashier_params)
 
     if not selection:
@@ -159,7 +189,7 @@ def validate_reads(service, app_user=""):
 
     def reservation_summary(data):
         rows = data.get("reservations", {}).get("reservation", [])
-        return {"Selected internal reservation ID verified": any(
+        return {"Record count": len(rows), "Selected internal reservation ID verified": any(
                     item.get("type") == "Reservation" and item.get("id") == rid
                     for row in rows for item in row.get("reservationIdList", [])),
                 "No Post status supplied": any(restriction(row) is not None for row in rows),
@@ -168,7 +198,7 @@ def validate_reads(service, app_user=""):
 
     def folio_summary(data):
         windows, postings = folio_rows(data)
-        return {"Folio windows present": bool(windows), "Posted transactions present": bool(postings),
+        return {"Record count": len(postings), "Folio windows": len(windows), "Posted transactions present": bool(postings),
                 "Window pagination indicated": any(row["More"] is True for row in windows)}
 
     call("getReservation", "Selected reservation and No Post", reservation_summary,
@@ -176,9 +206,9 @@ def validate_reads(service, app_user=""):
     call("getFolio", "Selected reservation folio", folio_summary, {"fetchInstructions": FOLIO_FETCH}, rid)
     def transactions_summary(data):
         folios = data.get("reservationFolioInformation", [])
+        count = sum(len(folio_rows({"reservationFolioInformation": folio})[1]) for folio in folios)
         return {"Reservation transaction structure present": bool(folios),
-                "Posted transactions present": any(
-                    folio_rows({"reservationFolioInformation": folio})[1] for folio in folios)}
+                "Record count": count, "Posted transactions present": count > 0}
 
     call("getGuestsTransactions", "Selected reservation transactions", transactions_summary, {"reservationList": rid})
     return report
@@ -202,8 +232,11 @@ def main():
             print(json.dumps({"Environment": config.environment, "Hotel": config.hotel_id,
                               "Operations": operations, "Requests sent": session.sent,
                               "Financial writes": 0}, indent=2))
-    except ConfigurationError as exc:
-        print(json.dumps({"Outcome": str(exc), "Requests sent": 0, "Financial writes": 0}))
+    except ValueError as exc:
+        reason = str(exc) if isinstance(exc, ConfigurationError) else "The profile contains an invalid URL."
+        print(json.dumps({"Outcome": reason, "Operations": [
+            blocked_check(operation, "Local profile preflight", reason) for operation in OPERATIONS],
+            "Requests sent": {"OAuth token POST": 0, "Business GET": 0}, "Financial writes": 0}, indent=2))
         return 2
     return 0
 

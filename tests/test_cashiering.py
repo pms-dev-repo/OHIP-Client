@@ -11,8 +11,9 @@ from streamlit.testing.v1 import AppTest
 from cashiering import (FOLIO_FETCH, Cashiering, cashier_rows, charge_payload, code_rows, code_statistics,
                        filter_codes, folio_rows, restriction, room_query, room_rows, safe_preview,
                        write_enable_requested)
-from cashiering_mock import MockResponse, mock_client
+from cashiering_mock import CashieringMockSession, MockResponse, mock_client
 from cashiering_ui import TABS
+from config import Config, ConfigurationError
 from validate_cashiering_uat import ReadOnlyUATSession, validate_reads
 
 
@@ -148,6 +149,7 @@ def test_demo_workflow_in_streamlit(monkeypatch):
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
     app.sidebar.radio[0].set_value("Cashiering / POS").run()
     assert not app.exception and tuple(tab.label for tab in app.tabs) == TABS
+    assert app.radio(key="pos_source").options == ["Fictional demo"]
 
     def click(label):
         next(button for button in app.button if button.label == label).click().run()
@@ -221,6 +223,7 @@ def test_uat_runner_outputs_aggregate_only(pos):
                           "getReservation", "getTransactionCodes", "getCashiers", "getFolio",
                           "getGuestsTransactions"}
     assert all(row["HTTP status"] == 200 for result in report for row in result["Requests"])
+    assert all(result["Verdict"] == "PASS" and UUID(result["Correlation ID"]) for result in report)
     assert any(row["Sanitized result"].get("Leading zeros tested") for row in report)
     assert any(row["Sanitized result"].get("Multiple reservation IDs for exact room") for row in report)
     assert any(row["Sanitized result"].get("New reservation IDs present") for row in report)
@@ -228,6 +231,22 @@ def test_uat_runner_outputs_aggregate_only(pos):
         assert private not in str(report)
     assert [call.args[0] for call in pos.client.session.request.call_args_list] == (
         ["POST"] + ["GET"] * (pos.client.session.request.call_count - 1))
+    catalog = next(result for result in report if result["Operation ID"] == "getTransactionCodes")
+    assert catalog["Record count"] == 5
+    assert catalog["Sanitized result"]["Inactive Food and Beverage"] == 1
+
+
+def test_uat_runner_blocks_reads_after_denied_oauth(pos):
+    response = MockResponse(403, {"message": "PRIVATE"})
+    correlation = "101a2182-e250-45e1-b079-39ba67f2f028"
+    response.headers["opc-request-id"] = correlation
+    pos.client.session.request.return_value = response
+    report = validate_reads(pos)
+    oauth, *reads = report
+    assert all(row["Verdict"] == "BLOCKED" and not row["Requests"] for row in reads)
+    assert oauth["Verdict"] == "BLOCKED" and oauth["HTTP status"] == 403 and oauth["Correlation ID"] == correlation
+    assert "subscription" in oauth["Error details"] and "PRIVATE" not in str(report)
+    assert pos.client.session.request.call_count == 1
 
 
 def test_uat_transport_blocks_writes_and_redirects(monkeypatch):
@@ -249,3 +268,44 @@ def test_uat_transport_blocks_writes_and_redirects(monkeypatch):
             ("POST", config.token_url), ("GET", business_read)]
         assert all(call.kwargs["allow_redirects"] is False for call in base_request.call_args_list)
         assert session.sent == {"OAuth token POST": 1, "Business GET": 1}
+
+
+def test_app_rest_transport_blocks_financial_methods(pos):
+    client = pos.client
+    charge_url = f"{client.config.gateway_url}/csh/v1/hotels/DEMO/reservations/70001/charges"
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        with pytest.raises(ConfigurationError, match="OAuth token POST only"):
+            client._request(method, charge_url)
+    client.config.token_url = charge_url
+    with pytest.raises(ConfigurationError, match="OAuth token POST only"):
+        client.authenticate()
+    client.session.request.assert_not_called()
+
+
+def test_eagle_live_banner_and_read_mode_on_loopback_with_mock_ohip(monkeypatch):
+    from streamlit import config as streamlit_config
+
+    transport = Mock(wraps=CashieringMockSession().request)
+    monkeypatch.setattr(requests.Session, "request", transport)
+    original_option = streamlit_config.get_option
+    monkeypatch.setattr("cashiering_ui.st.get_option",
+                        lambda key: "127.0.0.1" if key == "server.address" else original_option(key))
+    config = Config(profile="eagle-aruba-uat", hotel_id="EAR", enterprise_id="EARE", chain_code="EARC",
+                    environment="mtcu11ua", gateway_url="https://mtcu11ua.example",
+                    token_url="https://mtcu11ua.example/oauth/v1/tokens", client_id="example-client",
+                    client_secret="example-secret", app_key="example-key", scope="example-scope",
+                    pos_read_enabled="true")
+    monkeypatch.setattr(Config, "from_env", lambda profile="legacy": config)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+    app.sidebar.selectbox[0].set_value("eagle-aruba-uat").run()
+    app.sidebar.radio[0].set_value("Cashiering / POS").run()
+    app.radio(key="pos_source").set_value("Configured property").run()
+    transport.assert_not_called()
+    assert not app.warning
+    app.checkbox(key="pos_read_confirmation").check().run()
+    assert [warning.value for warning in app.warning] == ["EAGLE ARUBA UAT — LIVE READ ONLY"]
+    transport.assert_not_called()
+    app.button(key="pos_property_fetch_codes").click().run()
+    assert not app.exception and not app.error
+    assert [entry.args[0] for entry in transport.call_args_list] == ["POST", "GET"]
+    assert list(app.table[0].value["Transaction Type"]) == ["FoodAndBeverage", "FoodAndBeverage"]

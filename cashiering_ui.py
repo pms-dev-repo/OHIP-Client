@@ -7,6 +7,7 @@ from cashiering import (
     room_query, room_rows, safe_preview, write_enable_requested,
 )
 from cashiering_mock import mock_client
+from config import ConfigurationError
 
 TABS = ("Room Inquiry", "Transaction Codes", "Cashiers", "Guest Folio",
         "Post Charges", "Charge Reversal", "Transaction History", "API Documentation")
@@ -17,7 +18,10 @@ ACTIVE_LABELS = {True: "Active", False: "Inactive", None: "Unknown"}
 
 def render(get_client):
     st.info("Phase 1 • Read-only OHIP access • Financial simulations")
-    mode = st.radio("Data source", ["Fictional demo", "Configured property"], horizontal=True, key="pos_source")
+    sources = ["Fictional demo"]
+    if st.get_option("server.address") in ("127.0.0.1", "::1", "localhost"):
+        sources.append("Configured property")
+    mode = st.radio("Data source", sources, horizontal=True, key="pos_source")
     demo = mode == "Fictional demo"
     prefix = "pos_demo" if demo else "pos_property"
     if demo:
@@ -32,9 +36,23 @@ def render(get_client):
         if client.config.pos_read_enabled != "true":
             st.warning("An authorized administrator must set OHIP_POS_READ_ENABLED=true for this property.")
             return
+        try:
+            client.config.validate(api=True)
+        except ConfigurationError as exc:
+            st.error(str(exc))
+            return
+        except ValueError:
+            st.error("The profile contains an invalid URL.")
+            return
+        eagle_aruba = client.config.profile == "eagle-aruba-uat"
+        if eagle_aruba and client.config.chain_code != "EARC":
+            st.error("The Eagle Aruba UAT profile must identify chain EARC.")
+            return
         if not st.checkbox("I confirm this property has authorized Cashiering / POS read-only testing.",
                            key="pos_read_confirmation"):
             return
+        if eagle_aruba:
+            st.warning("EAGLE ARUBA UAT — LIVE READ ONLY")
         if prefix not in st.session_state:
             st.session_state[prefix] = {"service": Cashiering(
                 client, authorized_reads=True, environment=client.config.environment)}

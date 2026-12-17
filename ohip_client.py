@@ -3,7 +3,7 @@ import math
 import re
 import time
 from urllib.parse import quote, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 import requests
 from requests.auth import HTTPBasicAuth
 
@@ -36,6 +36,7 @@ class OHIPClient:
         self.last_status = None
         self.last_method = None
         self.last_correlation_id = None
+        self.last_auth_request_id = None
         self.last_oracle_code = None
 
     def close(self):
@@ -46,7 +47,11 @@ class OHIPClient:
         return max(0, int(self._expires_at - self.clock()))
 
     def _request(self, method, url, **kwargs):
+        if method != "GET" and not (method == "POST" and url == self.config.token_url
+                                    and urlsplit(url).path == "/oauth/v1/tokens"):
+            raise ConfigurationError("REST transport allows GET and the configured OAuth token POST only.")
         self.last_method = method
+        self.last_status = None
         self.last_correlation_id = None
         self.last_oracle_code = None
         try:
@@ -97,7 +102,8 @@ class OHIPClient:
         self._token = None
         self._expires_at = 0
         c = self.config
-        headers = {"x-app-key": c.app_key, "Accept": "application/json"}
+        self.last_auth_request_id = str(uuid4())
+        headers = {"x-app-key": c.app_key, "Accept": "application/json", "x-request-id": self.last_auth_request_id}
         data = {"grant_type": c.auth_mode}
         if c.auth_mode == "client_credentials":
             headers["enterpriseId"] = c.enterprise_id

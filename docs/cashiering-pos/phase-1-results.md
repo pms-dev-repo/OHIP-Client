@@ -20,26 +20,45 @@ See the [endpoint validation matrix](integration-guide.md#endpoint-validation-ma
 
 ## Phase 1B — Eagle Aruba UAT
 
-**Authorized, blocked at local profile validation.** The current local profile has the Eagle Aruba identifiers and chain code. The gateway URL, token URL, OAuth scope, client ID, client secret and application key are still unconfigured. Preflight sent **0 requests** and executed **0 financial writes**. Endpoint-specific UAT permissions remain unchecked.
+**BLOCKED at local profile validation.** The local profile identifies `mtcu11ua`, enterprise `EARE`, hotel `EAR`, chain `EARC` and the OCIM client credentials grant. The requested Ashburn gateway could not be verified without the gateway URL. The workspace, previous project copies, local environment variables and private configuration sources yielded no additional settings associated with Eagle Aruba UAT. The local profile is Git-ignored.
 
-| Operation | HTTP status | Response time | Sanitized live outcome |
-| --- | --- | --- | --- |
-| OAuth token | — | — | Configuration validation stopped before the token POST. |
-| RSV `getHotelReservations` | — | — | In-house reservations, exact room search, leading zeros, shared rooms and pagination await successful OAuth and accessible test data. |
-| RSV `getReservation` | — | — | Internal reservation ID and No Post checks await access and an in-house sample. |
-| FOF `getReservationSummaries` | — | — | Front Office access and summaries await successful OAuth. |
-| FOF Configuration `getTransactionCodes` | — | — | Property classification values, active flags, tax fields and live aggregate counts remain unverified. |
-| FOF Configuration `getCashiers` | — | — | Directory access remains unverified. Confirm the integration application's cashier association when applicable. |
-| CSH `getFolio` | — | — | Folio access and posted-transaction coverage await access and a qualifying reservation. |
-| CSH `getGuestsTransactions` | — | — | Optional transaction access awaits an eligible reservation and authorized endpoint access. |
+Missing parameters
 
-Oracle documents `classification.type = Revenue` and `classification.transactionType.code = FoodAndBeverage`. This classification is implemented and tested with arbitrary property group/subgroup identifiers. An actual Eagle Aruba classification value could only be confirmed from that property's response. [Oracle POS prerequisites](https://docs.oracle.com/en/industries/hospitality/integration-platform/pcpig/c_prerequisites.htm)
+- `OHIP_GATEWAY_URL`
+- `OHIP_TOKEN_URL`
+- `OHIP_SCOPE`
+- `OHIP_CLIENT_ID`
+- `OHIP_CLIENT_SECRET`
+- `OHIP_APP_KEY`
+
+Executed `.venv\Scripts\python.exe validate_cashiering_uat.py --authorized`. The preflight returned before network activity. Totals were **0 OPERA Cloud GET requests**, **0 OAuth requests** and **0 financial writes**. Endpoint-specific access and any missing OHIP permissions remain unverified.
+
+| Operation ID | HTTP method | HTTP status | Response time | Record count | Verdict | Correlation ID | Sanitized error details |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OAuth token | POST (authentication) | — | — | — | BLOCKED | — | Required local profile parameters are missing. |
+| RSV `getHotelReservations` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| RSV `getReservation` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| FOF `getReservationSummaries` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| FOF Configuration `getTransactionCodes` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| FOF Configuration `getCashiers` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| CSH `getFolio` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+| CSH `getGuestsTransactions` | GET | — | — | — | BLOCKED | — | Local profile preflight blocked OAuth. |
+
+### Food and Beverage
+
+Oracle documents `classification.type = Revenue` and `classification.transactionType.code = FoodAndBeverage`. The Eagle Aruba values for classification, active status, group/subgroup, taxes and posting eligibility require a property response. The Transaction Codes table and simulator share the filtered dataset. The simulator further limits selection to active posting candidates. [Oracle POS prerequisites](https://docs.oracle.com/en/industries/hospitality/integration-platform/pcpig/c_prerequisites.htm)
 
 | Default filter statistics | Fictional demo | Eagle Aruba UAT |
 | --- | ---: | --- |
-| Total retrieved | 5 | Pending |
-| Food and Beverage | 3 | Pending |
+| Total transaction codes | 5 | Pending |
+| Total Food and Beverage | 3 | Pending |
 | Active Food and Beverage | 2 | Pending |
+| Inactive Food and Beverage | 1 | Pending |
+| Unclassified revenue codes | 0 | Pending |
 | Excluded | 3 | Pending |
 
-The Phase 1B regression run reported **196 passed**. It covers the classification and filters, the shared simulator dataset, local diagnostics sanitation, the GET-only transport with its authentication exception, and financial simulation/preview.
+### Local UI and regression suite
+
+The Streamlit instance at [127.0.0.1:8520](http://127.0.0.1:8520) answered its health endpoint with HTTP 200 and bound to loopback. The ignored local profile has the read enable flag set. Live mode is gated by profile validation and operator confirmation. The Eagle Aruba live banner and catalog rendering passed with a mocked OHIP transport. Live UI results remain blocked by the missing local parameters. On a non-loopback server, the Cashiering / POS source selector offers Fictional Demo only.
+
+The full suite reported **199 passed**. The tests cover status, timings and correlation metadata, blocking after a denied OAuth request, read-only transport enforcement, and financial simulation and preview.

@@ -219,11 +219,12 @@ class Cashiering:
         self.posted = {}
         self.counter = 0
 
-    def _record(self, operation, method, started, status, result, correlation=None, reference=None):
+    def _record(self, operation, method, started, status, result, correlation=None, reference=None, error=None):
         record = {"Timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "Environment": self.environment, "Hotel ID": self.hotel, "Operation": operation,
                   "Method": method, "HTTP status": status, "Response ms": round((monotonic() - started) * 1000),
-                  "External reference": reference, "Result": result, "Correlation ID": correlation}
+                  "External reference": reference, "Result": result, "Correlation ID": correlation,
+                  "Error details": error}
         self.history.append(record)
         del self.history[:-500]
         return record
@@ -239,15 +240,17 @@ class Cashiering:
             data = self.client.get(path_for(operation, self.hotel, reservation), params,
                                    headers={"x-request-id": correlation})
         except OHIPError as exc:
-            status = exc.status_code
+            status = exc.status_code or self.client.last_status
             if self.client.last_method == "POST":
-                self._record("OAuth token", "POST", started, status, "Failed", self.client.last_correlation_id)
+                self._record("OAuth token", "POST", started, status, "Failed",
+                             self.client.last_correlation_id or self.client.last_auth_request_id,
+                             error=MESSAGES.get(status, "OAuth request failed or returned an unusable token."))
                 raise ValueError(f"{operation} • OAuth failed before the read request • HTTP {status or 'unavailable'}") from None
-            self._record(operation, "GET", started, status, "Failed",
-                         self.client.last_correlation_id or correlation)
             message = MESSAGES.get(status, "Check network, API access and response format.")
             if self.client.last_oracle_code:
                 message += " Oracle code " + self.client.last_oracle_code
+            self._record(operation, "GET", started, status, "Failed",
+                         self.client.last_correlation_id or correlation, error=message)
             raise ValueError(f"{operation} • HTTP {status or 'unavailable'} • {message}") from None
         self._record(operation, "GET", started, self.client.last_status, "Success",
                      self.client.last_correlation_id or correlation)
@@ -257,13 +260,17 @@ class Cashiering:
         if not self.authorized_reads:
             raise ValueError("Property authorization is required before requesting a token.")
         started = monotonic()
-        self.client.last_status = None
+        self.client.last_status = self.client.last_correlation_id = self.client.last_auth_request_id = None
         try:
             self.client.authenticate()
         except OHIPError as exc:
-            self._record("OAuth token", "POST", started, exc.status_code, "Failed")
+            status = exc.status_code or self.client.last_status
+            self._record("OAuth token", "POST", started, status, "Failed",
+                         self.client.last_correlation_id or self.client.last_auth_request_id,
+                         error=MESSAGES.get(status, "OAuth request failed or returned an unusable token."))
             raise ValueError("Authentication failed. Check the configured OAuth credentials and gateway.") from None
-        return self._record("OAuth token", "POST", started, self.client.last_status, "Success")
+        return self._record("OAuth token", "POST", started, self.client.last_status, "Success",
+                            self.client.last_correlation_id or self.client.last_auth_request_id)
 
     def mock_post(self, reservation, payload, reference, outcome="Accepted", *, folio_visible=False):
         started = monotonic()

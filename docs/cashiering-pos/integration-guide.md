@@ -26,7 +26,15 @@ Run the authorized local diagnostic from the repository:
 .\.venv\Scripts\python.exe validate_cashiering_uat.py --authorized
 ```
 
-The command sends only property GETs and authentication token POSTs. It emits operation IDs, HTTP status, response time and aggregate outcomes. Reservations and response bodies stay in local process memory. When the hotel supplies a cashier application user for OCIM, set the optional local process variable `OHIP_POS_CASHIER_APP_USER` to validate that association. Without it the cashier request checks directory discovery.
+The command sends only property GETs and authentication token POSTs. It emits operation IDs, HTTP status, response time, correlation IDs, aggregate record counts and a verdict for each check. Reservations and response bodies stay in local process memory. When the hotel supplies a cashier application user for OCIM, set the optional local process variable `OHIP_POS_CASHIER_APP_USER` to validate that association. Without it the cashier request checks directory discovery.
+
+Start the local UI on loopback:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8520
+```
+
+Select the Eagle Aruba profile and **Configured property** in Cashiering / POS. A complete profile with `OHIP_POS_READ_ENABLED=true` and operator confirmation enables the **EAGLE ARUBA UAT — LIVE READ ONLY** indicator. The configured-property mode is available only on a loopback-bound server. A public server offers Fictional Demo in this module.
 
 ## Authentication and access
 
