@@ -1,11 +1,13 @@
 """Local diagnostic UI. Importing this module does not load credentials or connect."""
 from datetime import date
+from cashiering_ui import render as render_cashiering
 from config import Config, ConfigurationError, PROFILE_LABELS
 from ohip_client import OHIPClient, OHIPError, MESSAGES
 from streaming_client import StreamingConsumer, StreamingError, event_detail_rows
 
 MISSING = "(unavailable)"
-PAGES = ["Connection", "Reservations", "Reservation Details", "Guest Profiles", "Configuration", "Streaming"]
+PAGES = ["Connection", "Reservations", "Reservation Details", "Guest Profiles", "Configuration", "Streaming",
+         "Cashiering / POS"]
 
 
 def obj(value):
@@ -402,6 +404,8 @@ def run():
         show_result(st, "profile_result", "No guest profiles matched the search.")
     elif page == "Streaming":
         render_streaming_page(st)
+    elif page == "Cashiering / POS":
+        render_cashiering(get_client)
     elif page == "Configuration":
         try:
             c = get_client(st).config

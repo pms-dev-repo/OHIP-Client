@@ -1,7 +1,9 @@
 """Read-only OHIP API client; no response bodies are included in errors."""
 import math
+import re
 import time
 from urllib.parse import quote, urlsplit
+from uuid import UUID
 import requests
 from requests.auth import HTTPBasicAuth
 
@@ -32,6 +34,9 @@ class OHIPClient:
         self._token = None
         self._expires_at = 0
         self.last_status = None
+        self.last_method = None
+        self.last_correlation_id = None
+        self.last_oracle_code = None
 
     def close(self):
         self.session.close()
@@ -41,6 +46,9 @@ class OHIPClient:
         return max(0, int(self._expires_at - self.clock()))
 
     def _request(self, method, url, **kwargs):
+        self.last_method = method
+        self.last_correlation_id = None
+        self.last_oracle_code = None
         try:
             response = self.session.request(method, url, timeout=self.config.timeout,
                                             allow_redirects=False, **kwargs)
@@ -49,10 +57,31 @@ class OHIPClient:
         except requests.RequestException:
             raise OHIPError("Network/DNS/TLS failure; verify URL, network and certificates.") from None
         self.last_status = response.status_code
+        for header in ("opc-request-id", "x-request-id", "x-correlation-id"):
+            value = getattr(response, "headers", {}).get(header)
+            if isinstance(value, str) and value:
+                try:
+                    self.last_correlation_id = str(UUID(value))
+                    break
+                except ValueError:
+                    continue
         if not 200 <= response.status_code < 300:
+            if method == "GET":
+                try:
+                    error = response.json()
+                except ValueError:
+                    error = None
+                if isinstance(error, dict):
+                    for field in ("o:errorCode", "errorCode", "code"):
+                        code = error.get(field)
+                        if isinstance(code, str) and re.fullmatch(r"(?:OPERA|OHIP|ORA|OPI|CSH|RSV|FOF)[-_][A-Z0-9-]{1,24}", code):
+                            self.last_oracle_code = code
+                            break
             raise OHIPError(f"HTTP {response.status_code}: " +
                             MESSAGES.get(response.status_code, "Unexpected HTTP response; redirects are disabled."),
                             response.status_code)
+        if response.status_code == 204:
+            return {}
         try:
             data = response.json()
         except ValueError:

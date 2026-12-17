@@ -149,6 +149,8 @@ def test_startup_navigation_and_rerun_no_requests(monkeypatch, page):
     client.config = Config()
     factory = Mock(return_value=client)
     monkeypatch.setattr(app, "OHIPClient", factory)
+    render_pos = Mock()
+    monkeypatch.setattr(app, "render_cashiering", render_pos)
     app.run()
     app.run()
     client.authenticate.assert_not_called()
@@ -157,6 +159,7 @@ def test_startup_navigation_and_rerun_no_requests(monkeypatch, page):
     client.reservation_details.assert_not_called()
     client.search_profiles.assert_not_called()
     assert factory.call_count == (1 if page == "Configuration" else 0)
+    assert render_pos.call_count == (2 if page == "Cashiering / POS" else 0)
 
 
 @pytest.mark.parametrize("page", ["Reservations", "Reservation Details", "Guest Profiles"])

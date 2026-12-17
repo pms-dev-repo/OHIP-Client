@@ -509,3 +509,12 @@ nested and semantic sensitive-field removal, credential/card/phone strings,
 selection and duplicate IDs, refresh stability, filtering, eviction, Clear,
 disconnect retention, and the shared 500-event bound. All tests use .venv314;
 no live OHIP requests or private .env access are involved.
+
+## Cashiering / POS Integration
+
+Select **Cashiering / POS** in Streamlit. **Fictional demo** exercises the room inquiry, catalog, folio and financial simulation without credentials. For live property reads, enable `OHIP_POS_READ_ENABLED=true` in the selected property's private configuration after obtaining authorization for this purpose. Financial posting stays simulated and reversal stays preview-only.
+
+- [Integration guide and endpoint validation matrix](docs/cashiering-pos/integration-guide.md)
+- [Sanitized Phase 1 validation results](docs/cashiering-pos/phase-1-results.md)
+- [Phase 2 readiness and pending requirements](docs/cashiering-pos/phase-2-readiness.md)
+- [Postman collection](docs/cashiering-pos/postman/cashiering-pos.postman_collection.json) and [environment template](docs/cashiering-pos/postman/cashiering-pos.postman_environment.json)

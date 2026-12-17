@@ -1,0 +1,767 @@
+{
+  "info": {
+    "name": "OHIP Cashiering / POS \u00b7 Phase 1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Read-only diagnostics. Writes are offline examples. Supply authorized settings locally and keep secrets in Postman Vault."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{vault:ohip-access-token}}",
+        "type": "text"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const method = pm.request.method;",
+          "const target = pm.variables.replaceIn(pm.request.url.toString());",
+          "const tokenUrl = pm.environment.get('token_url');",
+          "const gateway = pm.environment.get('gateway_url');",
+          "const authorized = pm.environment.get('allow_ohip_reads') === 'true';",
+          "const token = method === 'POST' && /^https:\\/\\/[^/]+\\/oauth\\/v1\\/tokens$/.test(tokenUrl || '') && target === tokenUrl;",
+          "const read = method === 'GET' && /^https:\\/\\/[^/?#]+$/.test(gateway || '') && target.startsWith(gateway + '/');",
+          "if (!authorized || !(token || read)) pm.execution.skipRequest();"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "OAuth client_credentials",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OAuth returns a bearer token', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().access_token).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded",
+                "type": "text"
+              },
+              {
+                "key": "enterpriseId",
+                "value": "{{enterprise_id}}",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{vault:ohip-client-id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{vault:ohip-client-secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "{{oauth_scope}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{token_url}}",
+            "description": "Use only the property's provisioned grant. Keep the returned bearer token in the local Postman Vault."
+          }
+        },
+        {
+          "name": "OAuth password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OAuth returns a bearer token', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().access_token).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{vault:ohip-client-id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{vault:ohip-client-secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "{{vault:ohip-ssd-username}}",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{vault:ohip-ssd-password}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{token_url}}",
+            "description": "Use only the property's provisioned grant. Keep the returned bearer token in the local Postman Vault."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Property reads",
+      "item": [
+        {
+          "name": "In-house guests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "x-hotelid",
+                "value": "{{hotel_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/rsv/v1/hotels/{{hotel_id}}/reservations?searchType=InHouse&limit=20&offset=0&fetchInstructions=Indicators",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "rsv",
+                "v1",
+                "hotels",
+                "{{hotel_id}}",
+                "reservations"
+              ],
+              "query": [
+                {
+                  "key": "searchType",
+                  "value": "InHouse"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                },
+                {
+                  "key": "fetchInstructions",
+                  "value": "Indicators"
+                }
+              ]
+            },
+            "description": "Fetch manually by offset."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OHIP read succeeded', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Occupied room and guest search",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "x-hotelid",
+                "value": "{{hotel_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/rsv/v1/hotels/{{hotel_id}}/reservations?searchType=InHouse&roomId={{room_id}}&surname={{surname}}&fetchInstructions=Indicators&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "rsv",
+                "v1",
+                "hotels",
+                "{{hotel_id}}",
+                "reservations"
+              ],
+              "query": [
+                {
+                  "key": "searchType",
+                  "value": "InHouse"
+                },
+                {
+                  "key": "roomId",
+                  "value": "{{room_id}}"
+                },
+                {
+                  "key": "surname",
+                  "value": "{{surname}}"
+                },
+                {
+                  "key": "fetchInstructions",
+                  "value": "Indicators"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Keep the room ID as a string. Select a reservation ID for the intended guest in a shared room."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OHIP read succeeded', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh reservation restrictions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "x-hotelid",
+                "value": "{{hotel_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/rsv/v1/hotels/{{hotel_id}}/reservations/{{reservation_id}}?fetchInstructions=Reservation&fetchInstructions=Indicators",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "rsv",
+                "v1",
+                "hotels",
+                "{{hotel_id}}",
+                "reservations",
+                "{{reservation_id}}"
+              ],
+              "query": [
+                {
+                  "key": "fetchInstructions",
+                  "value": "Reservation"
+                },
+                {
+                  "key": "fetchInstructions",
+                  "value": "Indicators"
+                }
+              ]
+            },
+            "description": "Inspect cashiering.billingPrivileges.postingRestriction for the selected reservation."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OHIP read succeeded', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Property transaction codes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "x-hotelid",
+                "value": "{{hotel_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/fof/config/v1/transactionCodes?hotelIds={{hotel_id}}&includeInactive=true",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "fof",
+                "config",
+                "v1",
+                "transactionCodes"
+              ],
+              "query": [
+                {
+                  "key": "hotelIds",
+                  "value": "{{hotel_id}}"
+                },
+                {
+                  "key": "includeInactive",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Confirm the approved revenue codes and property tax settings."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OHIP read succeeded', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assigned cashiers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "x-hotelid",
+                "value": "{{hotel_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/fof/config/v1/cashierDetails/cashiers?appUser={{vault:ohip-cashier-app-user}}&includeInactive=true&limit=20&offset=0",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "fof",
+                "config",
+                "v1",
+                "cashierDetails",
+                "cashiers"
+              ],
+              "query": [
+                {
+                  "key": "appUser",
+                  "value": "{{vault:ohip-cashier-app-user}}"
+                },
+                {
+                  "key": "includeInactive",
+                  "value": "true"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Confirm the cashier mapping for the property and application."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OHIP read succeeded', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Folio windows and postings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-app-key",
+                "value": "{{vault:ohip-app-key}}",
+                "type": "text"
+              },
+              {
+                "key": "x-hotelid",
+                "value": "{{hotel_id}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "x-request-id",
+                "value": "{{$guid}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_url}}/csh/v1/hotels/{{hotel_id}}/reservations/{{reservation_id}}/folios?fetchInstructions=Windowbalances&fetchInstructions=Postings&fetchInstructions=Totalbalance",
+              "host": [
+                "{{gateway_url}}"
+              ],
+              "path": [
+                "csh",
+                "v1",
+                "hotels",
+                "{{hotel_id}}",
+                "reservations",
+                "{{reservation_id}}",
+                "folios"
+              ],
+              "query": [
+                {
+                  "key": "fetchInstructions",
+                  "value": "Windowbalances"
+                },
+                {
+                  "key": "fetchInstructions",
+                  "value": "Postings"
+                },
+                {
+                  "key": "fetchInstructions",
+                  "value": "Totalbalance"
+                }
+              ]
+            },
+            "description": "Use a dedicated authorized test reservation for folio checks."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OHIP read succeeded', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 204]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Financial payload examples (offline)",
+      "item": [
+        {
+          "name": "Post a two-line check (preview)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "https://preview.invalid/csh/v1/hotels/DEMO/reservations/70001/charges",
+              "host": [
+                "https://preview.invalid"
+              ],
+              "path": [
+                "csh",
+                "v1",
+                "hotels",
+                "DEMO",
+                "reservations",
+                "70001",
+                "charges"
+              ],
+              "query": []
+            },
+            "description": "Offline payload example. The collection guard always skips this request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"criteria\": {\n    \"hotelId\": \"DEMO\",\n    \"charges\": [\n      {\n        \"transactionCode\": \"9001\",\n        \"price\": {\n          \"amount\": 13.7,\n          \"currencyCode\": \"USD\"\n        },\n        \"postingQuantity\": 1,\n        \"postingReference\": \"DEMO-ORDER-2026-01 | Demo Bistro\",\n        \"postingRemark\": \"Demo meal\",\n        \"checkNumber\": \"DEMO-CHECK-01\",\n        \"financialTransactionIdList\": [\n          {\n            \"id\": \"DEMO-ORDER-2026-01\",\n            \"type\": \"string\"\n          }\n        ],\n        \"folioWindowNo\": 1,\n        \"cashierId\": 101,\n        \"applyRoutingInstructions\": false,\n        \"usePackageAllowance\": false,\n        \"autoPosting\": true\n      },\n      {\n        \"transactionCode\": \"9002\",\n        \"price\": {\n          \"amount\": 5.2,\n          \"currencyCode\": \"USD\"\n        },\n        \"postingQuantity\": 1,\n        \"postingReference\": \"DEMO-ORDER-2026-01 | Demo Bistro\",\n        \"postingRemark\": \"Demo beverage\",\n        \"checkNumber\": \"DEMO-CHECK-01\",\n        \"financialTransactionIdList\": [\n          {\n            \"id\": \"DEMO-ORDER-2026-01\",\n            \"type\": \"string\"\n          }\n        ],\n        \"folioWindowNo\": 1,\n        \"cashierId\": 101,\n        \"applyRoutingInstructions\": false,\n        \"usePackageAllowance\": false,\n        \"autoPosting\": true\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Fictional accepted charge",
+              "originalRequest": {
+                "method": "POST",
+                "auth": {
+                  "type": "noauth"
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "https://preview.invalid/csh/v1/hotels/DEMO/reservations/70001/charges",
+                  "host": [
+                    "https://preview.invalid"
+                  ],
+                  "path": [
+                    "csh",
+                    "v1",
+                    "hotels",
+                    "DEMO",
+                    "reservations",
+                    "70001",
+                    "charges"
+                  ],
+                  "query": []
+                },
+                "description": "Offline payload example. The collection guard always skips this request.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"criteria\": {\n    \"hotelId\": \"DEMO\",\n    \"charges\": [\n      {\n        \"transactionCode\": \"9001\",\n        \"price\": {\n          \"amount\": 13.7,\n          \"currencyCode\": \"USD\"\n        },\n        \"postingQuantity\": 1,\n        \"postingReference\": \"DEMO-ORDER-2026-01 | Demo Bistro\",\n        \"postingRemark\": \"Demo meal\",\n        \"checkNumber\": \"DEMO-CHECK-01\",\n        \"financialTransactionIdList\": [\n          {\n            \"id\": \"DEMO-ORDER-2026-01\",\n            \"type\": \"string\"\n          }\n        ],\n        \"folioWindowNo\": 1,\n        \"cashierId\": 101,\n        \"applyRoutingInstructions\": false,\n        \"usePackageAllowance\": false,\n        \"autoPosting\": true\n      },\n      {\n        \"transactionCode\": \"9002\",\n        \"price\": {\n          \"amount\": 5.2,\n          \"currencyCode\": \"USD\"\n        },\n        \"postingQuantity\": 1,\n        \"postingReference\": \"DEMO-ORDER-2026-01 | Demo Bistro\",\n        \"postingRemark\": \"Demo beverage\",\n        \"checkNumber\": \"DEMO-CHECK-01\",\n        \"financialTransactionIdList\": [\n          {\n            \"id\": \"DEMO-ORDER-2026-01\",\n            \"type\": \"string\"\n          }\n        ],\n        \"folioWindowNo\": 1,\n        \"cashierId\": 101,\n        \"applyRoutingInstructions\": false,\n        \"usePackageAllowance\": false,\n        \"autoPosting\": true\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json",
+                  "type": "text"
+                }
+              ],
+              "body": "{\n  \"postings\": [\n    {\n      \"transactionNo\": 1,\n      \"transactionCode\": \"9001\",\n      \"folioWindowNo\": 1,\n      \"postedAmount\": {\n        \"amount\": 13.7,\n        \"currencyCode\": \"USD\"\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Void the full check (preview)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "https://preview.invalid/csh/v1/hotels/DEMO/reservations/70001/charges",
+              "host": [
+                "https://preview.invalid"
+              ],
+              "path": [
+                "csh",
+                "v1",
+                "hotels",
+                "DEMO",
+                "reservations",
+                "70001",
+                "charges"
+              ],
+              "query": []
+            },
+            "description": "Offline payload example. The collection guard always skips this request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"criteria\": {\n    \"hotelId\": \"DEMO\",\n    \"charges\": [\n      {\n        \"transactionCode\": \"9001\",\n        \"price\": {\n          \"amount\": 13.7,\n          \"currencyCode\": \"USD\"\n        },\n        \"postingQuantity\": -1,\n        \"postingReference\": \"DEMO-ORDER-2026-01 | Demo Bistro\",\n        \"postingRemark\": \"Demo meal\",\n        \"checkNumber\": \"DEMO-CHECK-01\",\n        \"financialTransactionIdList\": [\n          {\n            \"id\": \"DEMO-ORDER-2026-01\",\n            \"type\": \"string\"\n          }\n        ],\n        \"folioWindowNo\": 1,\n        \"cashierId\": 101,\n        \"applyRoutingInstructions\": false,\n        \"usePackageAllowance\": false,\n        \"autoPosting\": true\n      },\n      {\n        \"transactionCode\": \"9002\",\n        \"price\": {\n          \"amount\": 5.2,\n          \"currencyCode\": \"USD\"\n        },\n        \"postingQuantity\": -1,\n        \"postingReference\": \"DEMO-ORDER-2026-01 | Demo Bistro\",\n        \"postingRemark\": \"Demo beverage\",\n        \"checkNumber\": \"DEMO-CHECK-01\",\n        \"financialTransactionIdList\": [\n          {\n            \"id\": \"DEMO-ORDER-2026-01\",\n            \"type\": \"string\"\n          }\n        ],\n        \"folioWindowNo\": 1,\n        \"cashierId\": 101,\n        \"applyRoutingInstructions\": false,\n        \"usePackageAllowance\": false,\n        \"autoPosting\": true\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

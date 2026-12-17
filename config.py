@@ -34,6 +34,9 @@ class Config:
     profile: str = "legacy"
     environment: str = ""
     streaming_enabled: str = ""
+    pos_read_enabled: str = ""
+    pos_write_enabled: str = ""
+    pos_uat: str = ""
 
     @classmethod
     def from_env(cls, profile="legacy"):
